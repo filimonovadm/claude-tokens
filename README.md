@@ -1,39 +1,64 @@
 # claude-tokens
 
-Приложение для macOS, которое отображает использование токенов Claude в строке меню (там, где часы). Показывает два прогресс-бара:
+[![CI](https://github.com/filimonovadm/claude-tokens/actions/workflows/ci.yml/badge.svg)](https://github.com/filimonovadm/claude-tokens/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-- **Current session** — текущая 5-часовая сессия
-- **Weekly limit** — недельный лимит (7 дней)
+A tiny macOS menu bar app that shows how much of your Claude usage limits you have used, so you don't hit the wall in the middle of a task.
 
-Цвет баров меняется от зелёного (0%) до красного (100%). При клике — детальная информация: процент использования и время до сброса.
+[Русская версия](README.ru.md)
 
----
+The icon shows two progress bars, going from green to red:
 
-## Требования
+- **top**: current session (5-hour rolling window)
+- **bottom**: weekly limit (7-day rolling window)
 
-- macOS (Intel или Apple Silicon)
-- Go 1.21+
-- **Claude Desktop** — установлен и выполнен вход в аккаунт
+Click the icon for exact percentages and the time until each window resets.
 
----
+> [!NOTE]
+> This is an unofficial tool, not affiliated with or endorsed by Anthropic. It reads the same
+> usage endpoint the claude.ai web app uses. That endpoint is undocumented and may change or
+> break at any time.
 
-## Компиляция
+## Install
+
+Requirements: macOS on Apple Silicon or Intel. To build from source you also need Go (see `go.mod`) and the Xcode Command Line Tools.
+
+**Prebuilt binary**: download the universal binary from [Releases](https://github.com/filimonovadm/claude-tokens/releases).
+
+**From source**:
 
 ```bash
-go build -o claude-tokens .
+git clone https://github.com/filimonovadm/claude-tokens.git
+cd claude-tokens
+make install     # builds, copies to ~/.local/bin and starts it at login via launchd
 ```
 
-Бинарь `claude-tokens` появится в текущей папке (~15 МБ).
+`make uninstall` removes the binary and the LaunchAgent. To just run it: `make build && ./claude-tokens`.
 
----
+## Authentication
 
-## Настройка
+### Claude Desktop (default, zero config)
 
-### Вариант 1 — автоматически через Claude Desktop (рекомендуется)
+If the [Claude Desktop](https://claude.ai/download) app is installed and you are signed in, nothing needs to be configured. On first launch macOS asks whether `security` may access **Claude Safe Storage**. Click **Always Allow**.
 
-Если Claude Desktop установлен и вы в нём авторизованы, приложение читает сессионный ключ напрямую из зашифрованного хранилища Electron.
+If the session expires or you sign in again, the app picks up the new cookie automatically.
 
-Создайте `config.json` рядом с бинарём:
+### Manual cookie
+
+Without Claude Desktop, put the session cookie in a config file (see below), using one of:
+
+| Field            | Meaning                                                              |
+|------------------|----------------------------------------------------------------------|
+| `cookies_file`   | Path to a file with the raw `Cookie` header from claude.ai (DevTools → Network). Relative paths are resolved against the config directory. The file is re-read on every refresh. |
+| `session_key`    | Value of the `sessionKey` cookie (optionally with `session_key_lc`). |
+| `cookies`        | Raw `Cookie` header inline.                                          |
+
+## Configuration
+
+Optional. The first file found is used:
+
+1. `~/Library/Application Support/claude-tokens/config.json`
+2. `config.json` next to the binary
 
 ```json
 {
@@ -41,60 +66,48 @@ go build -o claude-tokens .
 }
 ```
 
-Или вообще не создавайте — приложение запустится с настройками по умолчанию.
+`refresh_interval` is in seconds (default 60, minimum 10). Logs go to stderr, or to `/tmp/claude-tokens.log` when the app runs as a LaunchAgent.
 
-> **Важно:** При первом запуске macOS покажет диалог:
-> *«"security" хочет получить доступ к "Claude Safe Storage" в связке ключей»*
-> Нажмите **Allow** (или **Always Allow**). Это стандартная защита macOS — без разрешения приложение не сможет читать куки Claude Desktop.
+## How it works
 
----
-
-### Вариант 2 — вручную (если Claude Desktop не установлен)
-
-1. Откройте [claude.ai](https://claude.ai) в браузере
-2. Откройте DevTools → Network → любой запрос к `claude.ai`
-3. Найдите заголовок `Cookie` в Request Headers
-4. Скопируйте всё значение целиком в файл `cookies.txt` (без кавычек, одна строка)
-
-Создайте `config.json`:
-
-```json
-{
-  "cookies_file": "cookies.txt",
-  "refresh_interval": 60
-}
+```
+ Keychain ("Claude Safe Storage")         ~/Library/Application Support/Claude/Cookies
+            │ password                                  │ SQLite snapshot
+            ▼                                           ▼
+   PBKDF2-SHA1 → AES-128 key  ──────────►  AES-CBC decrypt, verify SHA-256(domain)
+                                                        │ sessionKey
+                                                        ▼
+                      GET claude.ai/api/organizations → /api/organizations/{id}/usage
+                                                        │
+                                                        ▼
+                                        menu bar icon + menu (fyne.io/systray)
 ```
 
-> **Примечание:** Кука `sessionKey` живёт около года, копировать повторно не нужно. Кука `__cf_bm` (Cloudflare) истекает через 30 минут — она не требуется, если вы используете Claude Desktop.
+| Package            | Responsibility                                                       |
+|--------------------|----------------------------------------------------------------------|
+| `internal/cookies` | Reads and decrypts Chromium/Electron cookies (schema v24 domain hash, strict PKCS#7). |
+| `internal/claude`  | HTTP client: org discovery, usage, transparent re-auth on 401/403.  |
+| `internal/config`  | Config lookup and choosing the cookie source.                        |
+| `main`             | Menu bar UI. A single worker goroutine owns refreshes, so they never overlap. |
 
----
+## Security & privacy
 
-### Параметры config.json
+- The session cookie is only sent to `https://claude.ai`. There is no telemetry and no other network traffic.
+- Nothing is written to disk except a temporary copy of the cookie database, which is created with `0600` permissions in a private temp directory and deleted right after it is read.
+- Only the `sessionKey` and `sessionKeyLC` cookies for `claude.ai` are read.
+- Requests identify themselves honestly as `claude-tokens/<version>`.
+- Your session cookie grants full access to your Claude account. Never commit `config.json` or `cookies.txt` (both are in `.gitignore`).
 
-| Параметр          | Тип    | Описание                                              |
-|-------------------|--------|-------------------------------------------------------|
-| `refresh_interval`| int    | Интервал обновления в секундах. По умолчанию: `60`    |
-| `cookies_file`    | string | Путь к файлу с Cookie-заголовком (ручной режим)       |
-| `cookies`         | string | Cookie-строка прямо в JSON (нужно экранировать `"`)   |
-| `session_key`     | string | Только значение куки `sessionKey`                     |
-| `session_key_lc`  | string | Только значение куки `sessionKeyLC` (опционально)     |
-
-Путь к `cookies_file` может быть абсолютным или относительным (отсчитывается от папки с бинарём).
-
----
-
-## Запуск
+## Development
 
 ```bash
-./claude-tokens
+make test    # go test -race ./...
+make lint    # golangci-lint
+make universal
 ```
 
-Иконка появится в строке меню. Для автозапуска при входе в систему добавьте приложение в **System Settings → General → Login Items**.
+CI runs vet, tests with the race detector, lint, and a universal build on every push. Pushing a `v*` tag publishes a GitHub release.
 
----
+## License
 
-## Как это работает
-
-1. Читает `sessionKey` из зашифрованной SQLite-базы Claude Desktop (`~/Library/Application Support/Claude/Cookies`)
-2. Обращается к внутреннему API `claude.ai/api/organizations/{uuid}/usage`
-3. Обновляет иконку и пункты меню с новыми данными
+[MIT](LICENSE)
