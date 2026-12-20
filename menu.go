@@ -11,74 +11,106 @@ import (
 	"github.com/filimonovadm/claude-tokens/internal/claude"
 )
 
+// limitRow is a usage value with its reset time on a second, dimmed line.
+type limitRow struct {
+	name          string
+	value, resets *systray.MenuItem
+}
+
+func newLimitRow(name, tooltip string) *limitRow {
+	r := &limitRow{
+		name:   name,
+		value:  systray.AddMenuItem(name+"  …", tooltip),
+		resets: systray.AddMenuItem("Loading", ""),
+	}
+	r.value.SetIcon(ringIcon(0))
+	r.resets.SetIcon(blankIcon()) // aligns the second line with the text above
+	r.resets.Disable()
+	return r
+}
+
+func (r *limitRow) show(l *claude.Limit, now time.Time, withDate bool) float64 {
+	if l == nil {
+		r.value.SetTitle(r.name + "  n/a")
+		r.value.SetIcon(ringIcon(0))
+		r.resets.SetTitle("No data")
+		return 0
+	}
+	pct := clampPct(l.Utilization)
+	r.value.SetTitle(fmt.Sprintf("%s  %.0f%%", r.name, pct))
+	r.value.SetIcon(ringIcon(pct))
+	r.resets.SetTitle(resetsLabel(l.ResetsAt, now, withDate))
+	return pct
+}
+
 type menu struct {
-	session, weekly, updated *systray.MenuItem
-	refresh, quit            *systray.MenuItem
+	session, weekly *limitRow
+	status          *systray.MenuItem
+	refresh, quit   *systray.MenuItem
+
+	sessionPct, weeklyPct float64
 }
 
 func newMenu() *menu {
-	systray.SetIcon(usageIcon(0, 0))
+	systray.SetIcon(statusIcon(0, 0, false))
 
-	title := systray.AddMenuItem("Claude usage limits", "")
-	title.Disable()
+	header := systray.AddMenuItem("Claude usage", "")
+	header.Disable()
 	systray.AddSeparator()
 
 	m := &menu{
-		session: systray.AddMenuItem("Current session: loading…", "5-hour rolling window"),
-		weekly:  systray.AddMenuItem("Weekly limit: loading…", "7-day rolling window"),
+		session: newLimitRow("Session", "5-hour rolling window. Click to refresh."),
 	}
-	m.session.Disable()
-	m.weekly.Disable()
+	systray.AddSeparator()
+	m.weekly = newLimitRow("Weekly", "7-day rolling window. Click to refresh.")
+	systray.AddSeparator()
 
-	systray.AddSeparator()
-	m.updated = systray.AddMenuItem("Last updated: —", "")
-	m.updated.Disable()
-	systray.AddSeparator()
+	m.status = systray.AddMenuItem("Not updated yet", "")
+	m.status.Disable()
 	m.refresh = systray.AddMenuItem("Refresh now", "")
 	systray.AddSeparator()
-	m.quit = systray.AddMenuItem("Quit", "")
+	m.quit = systray.AddMenuItem("Quit claude-tokens", "")
 	return m
 }
 
 func (m *menu) showUsage(u *claude.Usage, now time.Time) {
-	session, sessionPct := limitLabel("Current session", u.FiveHour, now)
-	weekly, weeklyPct := limitLabel("Weekly limit", u.SevenDay, now)
-
-	systray.SetIcon(usageIcon(sessionPct, weeklyPct))
-	m.session.SetTitle(session)
-	m.weekly.SetTitle(weekly)
-	m.updated.SetTitle("Last updated: " + now.Format("15:04:05"))
+	m.sessionPct = m.session.show(u.FiveHour, now, false)
+	m.weeklyPct = m.weekly.show(u.SevenDay, now, true)
+	systray.SetIcon(statusIcon(m.sessionPct, m.weeklyPct, false))
+	m.status.SetTitle("Updated at " + now.Format("15:04"))
 }
 
-// showError keeps the last known values visible in the "updated" line so a
-// transient network error does not wipe the menu.
+// showError keeps the last values on screen, dims the icon and explains why.
 func (m *menu) showError(err error) {
-	systray.SetIcon(errorIcon())
-	m.updated.SetTitle("Error: " + menuText(err.Error(), 70))
+	systray.SetIcon(statusIcon(m.sessionPct, m.weeklyPct, true))
+	m.status.SetTitle("Couldn't update: " + menuText(err.Error(), 60))
 }
 
-func limitLabel(name string, l *claude.Limit, now time.Time) (string, float64) {
-	if l == nil {
-		return name + ": n/a", 0
+// resetsLabel reads "Resets in 1h 7m"; withDate appends the local reset
+// time, which matters for the weekly window ("Resets in 1d 9h · Mon 18:50").
+func resetsLabel(at, now time.Time, withDate bool) string {
+	if at.IsZero() {
+		return "No reset scheduled"
 	}
-	pct := min(max(l.Utilization, 0), 100)
-	return fmt.Sprintf("%s: %.0f%%%s", name, pct, resetsIn(l.ResetsAt, now)), pct
-}
-
-func resetsIn(at, now time.Time) string {
 	d := at.Sub(now).Round(time.Minute)
-	if at.IsZero() || d <= 0 {
-		return ""
+	if d <= 0 {
+		return "Resets now"
 	}
 	h, m := int(d.Hours()), int(d.Minutes())%60
+	var in string
 	switch {
 	case h >= 24:
-		return fmt.Sprintf(" · resets in %dd %dh", h/24, h%24)
+		in = fmt.Sprintf("%dd %dh", h/24, h%24)
 	case h > 0:
-		return fmt.Sprintf(" · resets in %dh %dm", h, m)
+		in = fmt.Sprintf("%dh %dm", h, m)
 	default:
-		return fmt.Sprintf(" · resets in %dm", m)
+		in = fmt.Sprintf("%dm", m)
 	}
+	label := "Resets in " + in
+	if withDate {
+		label += " · " + at.In(now.Location()).Format("Mon 15:04")
+	}
+	return label
 }
 
 // menuText flattens s to one line and truncates it to n runes.

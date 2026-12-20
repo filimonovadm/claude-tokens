@@ -38,6 +38,10 @@ func onReady() {
 	go run(client, m, cfg.Interval())
 }
 
+// staleAfter is how old the data may be when the menu opens before it is
+// fetched again.
+const staleAfter = 30 * time.Second
+
 // run is the only goroutine that fetches data and updates the menu, so
 // refreshes never overlap.
 func run(client *claude.Client, m *menu, interval time.Duration) {
@@ -48,27 +52,47 @@ func run(client *claude.Client, m *menu, interval time.Duration) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		usage, err := client.Usage(ctx)
 		cancel()
+		fetched := time.Now()
 		if err != nil {
 			log.Printf("refresh failed: %v", err)
 			m.showError(err)
 		} else {
-			m.showUsage(usage, time.Now())
+			m.showUsage(usage, fetched)
 		}
 
-		select {
-		case <-ticker.C:
-		case <-m.refresh.ClickedCh:
-			ticker.Reset(interval)
-		case <-m.quit.ClickedCh:
+		if !waitForRefresh(m, ticker, interval, fetched) {
 			systray.Quit()
 			return
 		}
 	}
 }
 
+// waitForRefresh blocks until the next refresh is due and reports false
+// when the user quits.
+func waitForRefresh(m *menu, ticker *time.Ticker, interval time.Duration, fetched time.Time) bool {
+	for {
+		select {
+		case <-ticker.C:
+			return true
+		case <-systray.TrayOpenedCh:
+			if time.Since(fetched) < staleAfter {
+				continue
+			}
+		case <-m.refresh.ClickedCh:
+		case <-m.session.value.ClickedCh:
+		case <-m.weekly.value.ClickedCh:
+		case <-m.quit.ClickedCh:
+			return false
+		}
+		// The menu was opened with stale data, or an item was clicked.
+		ticker.Reset(interval)
+		return true
+	}
+}
+
 func showFatal(err error) {
 	log.Print(err)
-	systray.SetIcon(errorIcon())
+	systray.SetIcon(statusIcon(0, 0, true))
 	item := systray.AddMenuItem("Error: "+menuText(err.Error(), 80), "")
 	item.Disable()
 	systray.AddSeparator()
