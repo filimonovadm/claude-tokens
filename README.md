@@ -40,15 +40,6 @@ tar -xzf claude-tokens-darwin-universal.tar.gz
 ./claude-tokens
 ```
 
-#### First launch and Gatekeeper
-
-The binary isn't signed with an Apple Developer ID or notarized. That costs $99 a year, which is a lot for a small open-source tool. If you downloaded it in a browser, macOS will refuse to open it with a message that it can't verify the developer. Two ways around it:
-
-- Run it once, then go to System Settings → Privacy & Security and click **Open Anyway** next to the message about claude-tokens.
-- Or remove the quarantine flag in the terminal: `xattr -d com.apple.quarantine claude-tokens`
-
-`curl` doesn't set that flag, so the terminal route above works without either step. To check what you downloaded, compare `shasum -a 256 claude-tokens-darwin-universal.tar.gz` with `checksums.txt` from the release. Or build it from source, which avoids the question entirely.
-
 ### From source
 
 ```bash
