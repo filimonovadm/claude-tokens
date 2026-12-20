@@ -23,8 +23,6 @@ func newLimitRow(name, tooltip string) *limitRow {
 		value:  systray.AddMenuItem(name+"  …", tooltip),
 		resets: systray.AddMenuItem("Loading", ""),
 	}
-	r.value.SetIcon(ringIcon(0))
-	r.resets.SetIcon(blankIcon()) // aligns the second line with the text above
 	r.resets.Disable()
 	return r
 }
@@ -32,13 +30,11 @@ func newLimitRow(name, tooltip string) *limitRow {
 func (r *limitRow) show(l *claude.Limit, now time.Time, withDate bool) float64 {
 	if l == nil {
 		r.value.SetTitle(r.name + "  n/a")
-		r.value.SetIcon(ringIcon(0))
 		r.resets.SetTitle("No data")
 		return 0
 	}
 	pct := clampPct(l.Utilization)
 	r.value.SetTitle(fmt.Sprintf("%s  %.0f%%", r.name, pct))
-	r.value.SetIcon(ringIcon(pct))
 	r.resets.SetTitle(resetsLabel(l.ResetsAt, now, withDate))
 	return pct
 }

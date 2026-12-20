@@ -8,8 +8,8 @@ import (
 	"math"
 )
 
-// macOS draws status bar and menu item images at 16×16 pt, so every image is
-// rendered at 32×32 px for Retina screens.
+// macOS draws the status bar image at 16×16 pt, so it is rendered at
+// 32×32 px for Retina screens.
 const iconPx = 32
 
 var (
@@ -75,20 +75,6 @@ func statusIcon(sessionPct, weeklyPct float64, stale bool) []byte {
 	}
 	return c.png()
 }
-
-// ringIcon draws a circular progress indicator for a menu item.
-func ringIcon(pct float64) []byte {
-	c := newCanvas()
-	const cx, cy, radius, width = 16.0, 16.0, 11.0, 5.0
-	c.fill(ring(cx, cy, radius, width), trackColor)
-	if p := clampPct(pct); p > 0 {
-		c.fill(arc(cx, cy, radius, width, 2*math.Pi*p/100), levelColor(p))
-	}
-	return c.png()
-}
-
-// blankIcon is a transparent spacer that keeps menu text aligned.
-func blankIcon() []byte { return newCanvas().png() }
 
 // --- rasterizer ---------------------------------------------------------
 
@@ -160,31 +146,6 @@ func capsule(x0, y0, x1, y1 float64) sdf {
 		outside := math.Hypot(math.Max(qx, 0), math.Max(qy, 0))
 		inside := math.Min(math.Max(qx, qy), 0)
 		return outside + inside - r
-	}
-}
-
-func ring(cx, cy, r, width float64) sdf {
-	return func(x, y float64) float64 { return math.Abs(math.Hypot(x-cx, y-cy)-r) - width/2 }
-}
-
-// arc is a ring segment starting at 12 o'clock and running clockwise for
-// sweep radians, with round caps.
-func arc(cx, cy, r, width, sweep float64) sdf {
-	if sweep >= 2*math.Pi {
-		return ring(cx, cy, r, width)
-	}
-	endX, endY := cx+r*math.Sin(sweep), cy-r*math.Cos(sweep)
-	return func(x, y float64) float64 {
-		angle := math.Atan2(x-cx, cy-y) // 0 at the top, growing clockwise
-		if angle < 0 {
-			angle += 2 * math.Pi
-		}
-		if angle <= sweep {
-			return math.Abs(math.Hypot(x-cx, y-cy)-r) - width/2
-		}
-		toStart := math.Hypot(x-cx, y-(cy-r))
-		toEnd := math.Hypot(x-endX, y-endY)
-		return math.Min(toStart, toEnd) - width/2
 	}
 }
 

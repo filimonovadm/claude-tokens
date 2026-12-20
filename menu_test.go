@@ -95,9 +95,6 @@ func TestIconsAreValidPNG(t *testing.T) {
 	icons := map[string][]byte{
 		"status": statusIcon(30, 90, false),
 		"stale":  statusIcon(30, 90, true),
-		"ring":   ringIcon(42),
-		"full":   ringIcon(100),
-		"blank":  blankIcon(),
 	}
 	for name, data := range icons {
 		img, err := png.Decode(bytes.NewReader(data))
