@@ -30,7 +30,26 @@ No setup if Claude Desktop is signed in, no restart after you sign in again, no 
 
 You need macOS on Apple Silicon or Intel. Building from source also needs Go (version in `go.mod`) and the Xcode Command Line Tools.
 
-Prebuilt universal binaries are on the [Releases](https://github.com/filimonovadm/claude-tokens/releases) page. To build it yourself:
+### Prebuilt binary
+
+Download the universal binary from [Releases](https://github.com/filimonovadm/claude-tokens/releases) or from the terminal:
+
+```bash
+curl -fsSLO https://github.com/filimonovadm/claude-tokens/releases/latest/download/claude-tokens-darwin-universal.tar.gz
+tar -xzf claude-tokens-darwin-universal.tar.gz
+./claude-tokens
+```
+
+#### First launch and Gatekeeper
+
+The binary isn't signed with an Apple Developer ID or notarized. That costs $99 a year, which is a lot for a small open-source tool. If you downloaded it in a browser, macOS will refuse to open it with a message that it can't verify the developer. Two ways around it:
+
+- Run it once, then go to System Settings → Privacy & Security and click **Open Anyway** next to the message about claude-tokens.
+- Or remove the quarantine flag in the terminal: `xattr -d com.apple.quarantine claude-tokens`
+
+`curl` doesn't set that flag, so the terminal route above works without either step. To check what you downloaded, compare `shasum -a 256 claude-tokens-darwin-universal.tar.gz` with `checksums.txt` from the release. Or build it from source, which avoids the question entirely.
+
+### From source
 
 ```bash
 git clone https://github.com/filimonovadm/claude-tokens.git

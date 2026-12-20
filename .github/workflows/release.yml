@@ -22,7 +22,8 @@ jobs:
       - name: Package
         run: |
           cd dist
-          tar -czf claude-tokens-${GITHUB_REF_NAME}-darwin-universal.tar.gz claude-tokens
+          # No version in the name, so releases/latest/download/... links stay stable.
+          tar -czf claude-tokens-darwin-universal.tar.gz claude-tokens
           shasum -a 256 *.tar.gz > checksums.txt
       - name: Publish GitHub release
         env:

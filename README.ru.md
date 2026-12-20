@@ -30,7 +30,26 @@
 
 Нужна macOS на Apple Silicon или Intel. Для сборки из исходников ещё понадобятся Go (версия указана в `go.mod`) и Xcode Command Line Tools.
 
-Готовые универсальные бинарники лежат в [Releases](https://github.com/filimonovadm/claude-tokens/releases). Собрать самому:
+### Готовый бинарник
+
+Универсальный бинарник можно скачать со страницы [Releases](https://github.com/filimonovadm/claude-tokens/releases) или из терминала:
+
+```bash
+curl -fsSLO https://github.com/filimonovadm/claude-tokens/releases/latest/download/claude-tokens-darwin-universal.tar.gz
+tar -xzf claude-tokens-darwin-universal.tar.gz
+./claude-tokens
+```
+
+#### Первый запуск и Gatekeeper
+
+Бинарник не подписан сертификатом Apple Developer ID и не нотаризован: это стоит $99 в год, многовато для маленькой open-source утилиты. Если скачать его через браузер, macOS откажется его открывать и скажет, что не может проверить разработчика. Обойти это можно двумя способами:
+
+- Запустите один раз, потом откройте «Системные настройки → Конфиденциальность и безопасность» и нажмите **Всё равно открыть** рядом с сообщением про claude-tokens.
+- Или снимите флаг карантина в терминале: `xattr -d com.apple.quarantine claude-tokens`
+
+`curl` этот флаг не ставит, поэтому при скачивании через терминал ничего из этого делать не нужно. Проверить скачанный архив можно так: сравните вывод `shasum -a 256 claude-tokens-darwin-universal.tar.gz` с `checksums.txt` из релиза. Ну или соберите из исходников, тогда вопрос отпадает сам.
+
+### Из исходников
 
 ```bash
 git clone https://github.com/filimonovadm/claude-tokens.git
