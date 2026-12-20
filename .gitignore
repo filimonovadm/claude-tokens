@@ -1,0 +1,9 @@
+# Binary
+/claude-tokens
+
+# Local config & secrets
+config.json
+cookies.txt
+
+# macOS
+.DS_Store
