@@ -48,7 +48,7 @@ cd claude-tokens
 make install     # builds, copies to ~/.local/bin, starts at login via launchd
 ```
 
-`make uninstall` removes the binary and the LaunchAgent. To try it without installing, run `make build && ./claude-tokens`.
+After rebuilding, `make restart` restarts the running agent. `make uninstall` removes the binary and the LaunchAgent. To try it without installing, run `make build && ./claude-tokens`.
 
 ## Authentication
 

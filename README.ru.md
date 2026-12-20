@@ -48,7 +48,7 @@ cd claude-tokens
 make install     # сборка, копия в ~/.local/bin, автозапуск через launchd
 ```
 
-`make uninstall` удалит бинарник и LaunchAgent. Попробовать без установки можно так: `make build && ./claude-tokens`.
+После пересборки `make restart` перезапустит агент. `make uninstall` удалит бинарник и LaunchAgent. Попробовать без установки можно так: `make build && ./claude-tokens`.
 
 ## Авторизация
 
