@@ -8,112 +8,70 @@ import (
 	"math"
 )
 
-// usageColor returns a color between green and red based on percentage (0-100).
-func usageColor(pct float64) color.RGBA {
-	if pct < 0 {
-		pct = 0
-	}
-	if pct > 100 {
-		pct = 100
-	}
-	t := pct / 100.0
+// Menu bar icons are 22×22 pt; we render at 2× for Retina displays.
+const iconSize = 44
 
-	var r, g uint8
+var (
+	trackColor  = color.NRGBA{80, 80, 80, 180}
+	borderColor = color.NRGBA{100, 100, 100, 200}
+	errorColor  = color.NRGBA{200, 50, 50, 220}
+)
+
+// usageColor maps 0–100 % to a green → yellow → red gradient.
+func usageColor(pct float64) color.NRGBA {
+	t := min(max(pct, 0), 100) / 100
 	if t <= 0.5 {
-		// green -> yellow
-		r = uint8(math.Round(t * 2 * 255))
-		g = 200
-	} else {
-		// yellow -> red
-		r = 220
-		g = uint8(math.Round((1 - (t-0.5)*2) * 200))
+		return color.NRGBA{R: uint8(math.Round(t * 2 * 255)), G: 200, A: 230}
 	}
-	return color.RGBA{R: r, G: g, B: 0, A: 255}
+	return color.NRGBA{R: 220, G: uint8(math.Round((1 - (t-0.5)*2) * 200)), A: 230}
 }
 
-// GenerateIcon creates a 44x22 @2x PNG with two horizontal progress bars.
-// Top bar = session, bottom bar = weekly.
-// Width is 44px to fit two 22px bars side by side, or use 22x44 (two bars stacked).
-// For menu bar icon: 22x22 px (44x44 @2x for retina), two stacked bars.
-func GenerateIcon(sessionPct, weeklyPct float64) []byte {
-	// Icon dimensions (logical: 22x22, physical: 44x44 for @2x retina)
-	const (
-		physW = 44
-		physH = 44
-	)
-
-	img := image.NewNRGBA(image.Rect(0, 0, physW, physH))
-
-	// Background: transparent
-	for y := 0; y < physH; y++ {
-		for x := 0; x < physW; x++ {
-			img.SetNRGBA(x, y, color.NRGBA{0, 0, 0, 0})
-		}
-	}
-
-	drawBar := func(yStart int, pct float64, label string) {
-		_ = label
-		barH := 14 // bar height in physical pixels
-		barY := yStart
-		trackColor := color.NRGBA{80, 80, 80, 180}
-		fillColor := usageColor(pct)
-		fillW := int(math.Round(float64(physW) * pct / 100.0))
-
-		for y := barY; y < barY+barH; y++ {
-			for x := 0; x < physW; x++ {
-				if y == barY || y == barY+barH-1 {
-					// top/bottom border
-					img.SetNRGBA(x, y, color.NRGBA{100, 100, 100, 200})
-					continue
-				}
-				if x < fillW {
-					img.SetNRGBA(x, y, color.NRGBA{fillColor.R, fillColor.G, fillColor.B, 230})
-				} else {
-					img.SetNRGBA(x, y, trackColor)
-				}
-			}
-		}
-	}
-
-	// Session bar: top half
-	drawBar(4, sessionPct, "S")
-	// Weekly bar: bottom half
-	drawBar(26, weeklyPct, "W")
-
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
+// usageIcon draws two stacked progress bars: session on top, weekly below.
+func usageIcon(sessionPct, weeklyPct float64) []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, iconSize, iconSize))
+	drawBar(img, 4, sessionPct)
+	drawBar(img, 26, weeklyPct)
+	return encodePNG(img)
 }
 
-// GenerateErrorIcon creates a small red "!" icon for error states.
-func GenerateErrorIcon() []byte {
-	const (
-		physW = 44
-		physH = 44
-	)
-	img := image.NewNRGBA(image.Rect(0, 0, physW, physH))
-	red := color.NRGBA{200, 50, 50, 220}
+func drawBar(img *image.NRGBA, top int, pct float64) {
+	const height = 14
+	fill := usageColor(pct)
+	fillW := int(math.Round(iconSize * min(max(pct, 0), 100) / 100))
 
-	// Draw a simple "!" shape
-	for y := 0; y < physH; y++ {
-		for x := 0; x < physW; x++ {
-			cx := physW / 2
-			dx := x - cx
-			if dx < -3 || dx > 3 {
-				continue
-			}
-			// exclamation body
-			if y >= 6 && y <= 28 {
-				img.SetNRGBA(x, y, red)
-			}
-			// dot
-			if y >= 34 && y <= 40 {
-				img.SetNRGBA(x, y, red)
+	for y := top; y < top+height; y++ {
+		for x := 0; x < iconSize; x++ {
+			switch {
+			case y == top || y == top+height-1:
+				img.SetNRGBA(x, y, borderColor)
+			case x < fillW:
+				img.SetNRGBA(x, y, fill)
+			default:
+				img.SetNRGBA(x, y, trackColor)
 			}
 		}
 	}
+}
 
+// errorIcon draws a red exclamation mark.
+func errorIcon() []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, iconSize, iconSize))
+	const cx = iconSize / 2
+	for y := 0; y < iconSize; y++ {
+		if (y < 6 || y > 28) && (y < 34 || y > 40) {
+			continue
+		}
+		for x := cx - 3; x <= cx+3; x++ {
+			img.SetNRGBA(x, y, errorColor)
+		}
+	}
+	return encodePNG(img)
+}
+
+func encodePNG(img image.Image) []byte {
 	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
+	if err := png.Encode(&buf, img); err != nil {
+		panic(err) // encoding an in-memory NRGBA image cannot fail
+	}
 	return buf.Bytes()
 }

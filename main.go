@@ -1,159 +1,80 @@
+// Command claude-tokens shows Claude usage limits in the macOS menu bar.
 package main
 
-//go:generate go build -o claude-tokens .
-
 import (
-	"fmt"
+	"context"
+	"log"
 	"time"
 
-	"github.com/getlantern/systray"
+	"fyne.io/systray"
+
+	"github.com/filimonovadm/claude-tokens/internal/claude"
+	"github.com/filimonovadm/claude-tokens/internal/config"
 )
 
-func main() {
-	systray.Run(onReady, onExit)
-}
+// version is set at build time: -ldflags "-X main.version=..."
+var version = "dev"
 
-func onExit() {}
+func main() {
+	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
+	log.SetPrefix("claude-tokens: ")
+	systray.Run(onReady, func() {})
+}
 
 func onReady() {
-	cfg, err := LoadConfig()
+	systray.SetTooltip("Claude usage limits")
+
+	cfg, path, err := config.Load(config.SearchPaths())
 	if err != nil {
-		systray.SetIcon(GenerateErrorIcon())
-		systray.SetTitle("")
-		mErr := systray.AddMenuItem("Error: "+err.Error(), "")
-		mErr.Disable()
-		systray.AddSeparator()
-		mQuit := systray.AddMenuItem("Quit", "Quit claude-tokens")
-		go func() {
-			<-mQuit.ClickedCh
-			systray.Quit()
-		}()
+		showFatal(err)
 		return
 	}
+	if path != "" {
+		log.Printf("using config %s", path)
+	}
 
-	systray.SetIcon(GenerateIcon(0, 0))
-	systray.SetTitle("")
-	systray.SetTooltip("Claude Token Usage")
+	client := claude.New(cfg.CookieSource(), "claude-tokens/"+version)
+	m := newMenu()
+	go run(client, m, cfg.Interval())
+}
 
-	// Menu items
-	mTitle := systray.AddMenuItem("Claude Token Usage", "")
-	mTitle.Disable()
-	systray.AddSeparator()
+// run is the only goroutine that fetches data and updates the menu, so
+// refreshes never overlap.
+func run(client *claude.Client, m *menu, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 
-	mSession := systray.AddMenuItem("Current session: loading...", "5-hour rolling window")
-	mSession.Disable()
-	mWeekly := systray.AddMenuItem("Weekly limit: loading...", "7-day rolling window")
-	mWeekly.Disable()
-
-	systray.AddSeparator()
-	mLastUpdated := systray.AddMenuItem("Last updated: —", "")
-	mLastUpdated.Disable()
-	systray.AddSeparator()
-	mRefresh := systray.AddMenuItem("Refresh now", "Force refresh data")
-	systray.AddSeparator()
-	mQuit := systray.AddMenuItem("Quit", "Quit claude-tokens")
-
-	client := newHTTPClient()
-	var orgUUID string
-
-	refresh := func() {
-		if orgUUID == "" {
-			uid, err := fetchOrgUUID(client, cfg)
-			if err != nil {
-				systray.SetIcon(GenerateErrorIcon())
-				mSession.SetTitle("Session: error — " + truncate(err.Error(), 50))
-				mWeekly.SetTitle("Weekly: error")
-				return
-			}
-			orgUUID = uid
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		usage, err := client.Usage(ctx)
+		cancel()
+		if err != nil {
+			log.Printf("refresh failed: %v", err)
+			m.showError(err)
+		} else {
+			m.showUsage(usage, time.Now())
 		}
 
-		usage, err := fetchUsage(client, cfg, orgUUID)
-		if err != nil {
-			systray.SetIcon(GenerateErrorIcon())
-			mSession.SetTitle("Session: error — " + truncate(err.Error(), 50))
-			mWeekly.SetTitle("Weekly: error")
+		select {
+		case <-ticker.C:
+		case <-m.refresh.ClickedCh:
+			ticker.Reset(interval)
+		case <-m.quit.ClickedCh:
+			systray.Quit()
 			return
 		}
-
-		sessionPct := 0.0
-		weeklyPct := 0.0
-		sessionLabel := "Current session: N/A"
-		weeklyLabel := "Weekly limit: N/A"
-
-		if usage.FiveHour != nil {
-			sessionPct = clamp(usage.FiveHour.Utilization, 0, 100)
-			resetsIn := formatResetsAt(usage.FiveHour.ResetsAt)
-			sessionLabel = fmt.Sprintf("Current session: %.0f%%%s", sessionPct, resetsIn)
-		}
-		if usage.SevenDay != nil {
-			weeklyPct = clamp(usage.SevenDay.Utilization, 0, 100)
-			resetsIn := formatResetsAt(usage.SevenDay.ResetsAt)
-			weeklyLabel = fmt.Sprintf("Weekly limit: %.0f%%%s", weeklyPct, resetsIn)
-		}
-
-		systray.SetIcon(GenerateIcon(sessionPct, weeklyPct))
-		mSession.SetTitle(sessionLabel)
-		mWeekly.SetTitle(weeklyLabel)
-		mLastUpdated.SetTitle("Last updated: " + time.Now().Format("15:04:05"))
 	}
+}
 
-	// Initial fetch
-	go refresh()
-
-	// Periodic refresh
-	ticker := time.NewTicker(time.Duration(cfg.RefreshInterval) * time.Second)
-
+func showFatal(err error) {
+	log.Print(err)
+	systray.SetIcon(errorIcon())
+	item := systray.AddMenuItem("Error: "+menuText(err.Error(), 80), "")
+	item.Disable()
+	systray.AddSeparator()
+	quit := systray.AddMenuItem("Quit", "")
 	go func() {
-		for {
-			select {
-			case <-ticker.C:
-				refresh()
-			case <-mRefresh.ClickedCh:
-				go refresh()
-			case <-mQuit.ClickedCh:
-				ticker.Stop()
-				systray.Quit()
-				return
-			}
-		}
+		<-quit.ClickedCh
+		systray.Quit()
 	}()
-
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
-}
-
-func clamp(v, lo, hi float64) float64 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
-func formatResetsAt(resetsAt string) string {
-	if resetsAt == "" {
-		return ""
-	}
-	t, err := time.Parse(time.RFC3339, resetsAt)
-	if err != nil {
-		return ""
-	}
-	d := time.Until(t)
-	if d <= 0 {
-		return ""
-	}
-	h := int(d.Hours())
-	m := int(d.Minutes()) % 60
-	if h > 0 {
-		return fmt.Sprintf(" · resets in %dh %dm", h, m)
-	}
-	return fmt.Sprintf(" · resets in %dm", m)
 }

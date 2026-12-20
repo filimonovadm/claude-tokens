@@ -1,9 +1,12 @@
-# Binary
+# Build output
 /claude-tokens
+/dist/
+coverage.out
 
 # Local config & secrets
 config.json
 cookies.txt
 
-# macOS
+# Tooling
+.omo/
 .DS_Store
