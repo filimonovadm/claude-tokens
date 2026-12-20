@@ -9,8 +9,11 @@ AGENT_PLIST := $(HOME)/Library/LaunchAgents/$(LABEL).plist
 
 .PHONY: build universal test lint install uninstall clean
 
+# Build to a temp file and rename: overwriting a running binary in place makes
+# macOS kill the next launch with a code-signing error (cached signature per inode).
 build: ## Build for the current architecture
-	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY) .
+	go build -trimpath -ldflags '$(LDFLAGS)' -o $(BINARY).tmp .
+	mv -f $(BINARY).tmp $(BINARY)
 
 universal: ## Build a universal (arm64 + x86_64) binary into dist/
 	mkdir -p dist
