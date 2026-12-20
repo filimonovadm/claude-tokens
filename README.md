@@ -3,16 +3,29 @@
 [![CI](https://github.com/filimonovadm/claude-tokens/actions/workflows/ci.yml/badge.svg)](https://github.com/filimonovadm/claude-tokens/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A tiny macOS menu bar app that shows how much of your Claude usage limits you have used, so you don't hit the wall in the middle of a task.
+Your Claude usage limits, always visible in the macOS menu bar.
 
 [Русская версия](README.ru.md)
 
-The icon shows two progress bars, going from green to red:
+<p align="center">
+  <img src="docs/screenshot.png" width="400" alt="claude-tokens menu: current session 0%, weekly limit 91%">
+</p>
 
-- **top**: current session (5-hour rolling window)
-- **bottom**: weekly limit (7-day rolling window)
+## Why
 
-Click the icon for exact percentages and the time until each window resets.
+Claude has two limits: a 5-hour session window and a weekly one. You usually learn you've hit one of them when Claude stops answering, halfway through a refactor or a long debugging session. The numbers do exist, but they sit on a settings page that nobody opens while working.
+
+I wanted them where I already look a hundred times a day, next to the clock.
+
+The icon is two small bars. The top one is the current session, the bottom one is the week. Both go from green to red as you use them up, so you can tell how things stand without clicking. Click and you get exact percentages and the time until each window resets.
+
+The screenshot above is a real case. The session is at 0%, so Claude feels free, but the weekly limit is at 91% and resets in a day and a half. Without the bar I'd have spent that last 9% on something minor and sat out the next day and a half. With it, I save what's left for the task that actually needs it.
+
+Other things worth knowing:
+
+- With Claude Desktop installed and signed in, there is nothing to configure. It reads the session from the app.
+- When the session expires or you sign in again, it picks up the new one on its own. No restart.
+- It's a single 10 MB binary with no telemetry. The only network requests go to claude.ai.
 
 > [!NOTE]
 > This is an unofficial tool, not affiliated with or endorsed by Anthropic. It reads the same
@@ -21,41 +34,37 @@ Click the icon for exact percentages and the time until each window resets.
 
 ## Install
 
-Requirements: macOS on Apple Silicon or Intel. To build from source you also need Go (see `go.mod`) and the Xcode Command Line Tools.
+You need macOS on Apple Silicon or Intel. Building from source also needs Go (version in `go.mod`) and the Xcode Command Line Tools.
 
-**Prebuilt binary**: download the universal binary from [Releases](https://github.com/filimonovadm/claude-tokens/releases).
-
-**From source**:
+Prebuilt universal binaries are on the [Releases](https://github.com/filimonovadm/claude-tokens/releases) page. To build it yourself:
 
 ```bash
 git clone https://github.com/filimonovadm/claude-tokens.git
 cd claude-tokens
-make install     # builds, copies to ~/.local/bin and starts it at login via launchd
+make install     # builds, copies to ~/.local/bin, starts at login via launchd
 ```
 
-`make uninstall` removes the binary and the LaunchAgent. To just run it: `make build && ./claude-tokens`.
+`make uninstall` removes the binary and the LaunchAgent. To try it without installing, run `make build && ./claude-tokens`.
 
 ## Authentication
 
-### Claude Desktop (default, zero config)
+### Claude Desktop (default)
 
-If the [Claude Desktop](https://claude.ai/download) app is installed and you are signed in, nothing needs to be configured. On first launch macOS asks whether `security` may access **Claude Safe Storage**. Click **Always Allow**.
-
-If the session expires or you sign in again, the app picks up the new cookie automatically.
+If [Claude Desktop](https://claude.ai/download) is installed and signed in, you're done. On first launch macOS asks whether `security` may access "Claude Safe Storage". Click **Always Allow**, otherwise the prompt comes back every time the app needs to re-read the session.
 
 ### Manual cookie
 
-Without Claude Desktop, put the session cookie in a config file (see below), using one of:
+Without Claude Desktop, put the session cookie in the config file using one of these fields:
 
-| Field            | Meaning                                                              |
-|------------------|----------------------------------------------------------------------|
-| `cookies_file`   | Path to a file with the raw `Cookie` header from claude.ai (DevTools → Network). Relative paths are resolved against the config directory. The file is re-read on every refresh. |
-| `session_key`    | Value of the `sessionKey` cookie (optionally with `session_key_lc`). |
-| `cookies`        | Raw `Cookie` header inline.                                          |
+| Field          | Meaning                                                              |
+|----------------|----------------------------------------------------------------------|
+| `cookies_file` | Path to a file with the raw `Cookie` header from claude.ai (DevTools → Network). Relative paths are resolved against the config directory. The file is re-read on every refresh. |
+| `session_key`  | Value of the `sessionKey` cookie, optionally with `session_key_lc`.  |
+| `cookies`      | Raw `Cookie` header inline.                                          |
 
 ## Configuration
 
-Optional. The first file found is used:
+The config is optional. The first file found wins:
 
 1. `~/Library/Application Support/claude-tokens/config.json`
 2. `config.json` next to the binary
@@ -66,7 +75,7 @@ Optional. The first file found is used:
 }
 ```
 
-`refresh_interval` is in seconds (default 60, minimum 10). Logs go to stderr, or to `/tmp/claude-tokens.log` when the app runs as a LaunchAgent.
+`refresh_interval` is in seconds: 60 by default, 10 at minimum. Logs go to stderr, or to `/tmp/claude-tokens.log` when the app runs under launchd.
 
 ## How it works
 
@@ -83,30 +92,30 @@ Optional. The first file found is used:
                                         menu bar icon + menu (fyne.io/systray)
 ```
 
-| Package            | Responsibility                                                       |
+Claude Desktop is an Electron app, so it stores cookies the way Chromium does: in an SQLite database, encrypted with a key derived from a password in the macOS Keychain. Since schema version 24, each value is also prefixed with a SHA-256 hash of its domain. The app verifies that hash, so a wrong key or a cookie from another domain fails loudly instead of producing garbage.
+
+| Package            | What it does                                                         |
 |--------------------|----------------------------------------------------------------------|
-| `internal/cookies` | Reads and decrypts Chromium/Electron cookies (schema v24 domain hash, strict PKCS#7). |
-| `internal/claude`  | HTTP client: org discovery, usage, transparent re-auth on 401/403.  |
-| `internal/config`  | Config lookup and choosing the cookie source.                        |
-| `main`             | Menu bar UI. A single worker goroutine owns refreshes, so they never overlap. |
+| `internal/cookies` | Reads and decrypts Chromium/Electron cookies.                        |
+| `internal/claude`  | HTTP client: finds the organization, fetches usage, re-authenticates on 401/403. |
+| `internal/config`  | Finds the config and picks the cookie source.                        |
+| `main`             | Menu bar UI. One goroutine owns all refreshes, so they never overlap. |
 
-## Security & privacy
+## Security and privacy
 
-- The session cookie is only sent to `https://claude.ai`. There is no telemetry and no other network traffic.
-- Nothing is written to disk except a temporary copy of the cookie database, which is created with `0600` permissions in a private temp directory and deleted right after it is read.
-- Only the `sessionKey` and `sessionKeyLC` cookies for `claude.ai` are read.
-- Requests identify themselves honestly as `claude-tokens/<version>`.
-- Your session cookie grants full access to your Claude account. Never commit `config.json` or `cookies.txt` (both are in `.gitignore`).
+The session cookie is sent only to `https://claude.ai`. Only two cookies are read, `sessionKey` and `sessionKeyLC` for `claude.ai`. The cookie database is copied into a private temp directory with `0600` permissions, read, and deleted. Nothing else touches the disk. Requests identify themselves as `claude-tokens/<version>` rather than pretending to be a browser.
+
+Keep in mind that the session cookie gives full access to your Claude account. Don't commit `config.json` or `cookies.txt`. Both are in `.gitignore`.
 
 ## Development
 
 ```bash
-make test    # go test -race ./...
-make lint    # golangci-lint
-make universal
+make test        # go test -race ./...
+make lint        # golangci-lint
+make universal   # arm64 + x86_64 binary in dist/
 ```
 
-CI runs vet, tests with the race detector, lint, and a universal build on every push. Pushing a `v*` tag publishes a GitHub release.
+CI runs vet, the tests with the race detector, the linter and a universal build on every push. Pushing a `v*` tag publishes a GitHub release with a checksummed archive.
 
 ## License
 
