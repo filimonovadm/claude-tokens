@@ -13,19 +13,13 @@ Your Claude usage limits, always visible in the macOS menu bar.
 
 ## Why
 
-Claude has two limits: a 5-hour session window and a weekly one. You usually learn you've hit one of them when Claude stops answering, halfway through a refactor or a long debugging session.
+Claude has a 5-hour session limit and a weekly one, and you usually notice them only when Claude stops answering mid-task. Claude Desktop does show usage in its tray menu, but the icon itself says nothing, the first click often shows stale numbers, and reset times are rounded to whole hours.
 
-Claude Desktop does show usage in its own menu bar menu, but I kept tripping over how it works. The icon itself tells you nothing, so you have to right-click it. The first right-click often shows stale numbers, and you need a second one to get the current ones. And it rounds the reset time to whole hours: "resets in 1 hour" can mean 61 minutes or nearly two hours.
+Here the icon is the indicator: two bars, session on top and week below, going from green to red. Click for exact percentages and reset times to the minute, plus the day and time of the weekly reset.
 
-So I made the icon itself the indicator. It's two small bars: the top one is the current session, the bottom one is the week. Both go from green to red as you use them up, so a glance tells you where you stand. Click and you get exact percentages and the reset time down to the minute, like "58m" or "1h 7m". For the weekly window you also see the day and time it resets, say "Mon 19:00". Data is refreshed every minute, when you open a menu that's more than 30 seconds old, or right away with "Refresh now".
+Take the screenshot: the session is at 3%, but the week is at 91% with a day and a half to go. That's when you want to know before spending the rest on something minor.
 
-The screenshot above is a real case. The session is at just 3%, so Claude feels free, but the weekly limit is at 91% and resets in a day and a half. Without the bar I'd have spent that last 9% on something minor and sat out the next day and a half. With it, I save what's left for the task that actually needs it.
-
-Other things worth knowing:
-
-- With Claude Desktop installed and signed in, there is nothing to configure. It reads the session from the app.
-- When the session expires or you sign in again, it picks up the new one on its own. No restart.
-- It's a single 10 MB binary with no telemetry. The only network requests go to claude.ai.
+No setup if Claude Desktop is signed in, no restart after you sign in again, no telemetry. One 10 MB binary that only talks to claude.ai.
 
 > [!NOTE]
 > This is an unofficial tool, not affiliated with or endorsed by Anthropic. It reads the same
